@@ -1,72 +1,79 @@
-## Analisis Horizontal Scaling - Ditulis oleh Erastus Liubeta Septian
+## Analisis Horizontal & Vertical Scaling - Ditulis Oleh Erastus Liubeta Septian
 
-### 1. Tujuan dan Mekanisme Horizontal Scaling pada Simulasi
+### 1. Konteks Studi Kasus dan Lingkungan Pengujian
 
-Pada studi kasus **TicketGo**, server tunggal mengalami kegagalan total akibat lonjakan **1 juta pengguna dalam 1 menit** (*thundering herd*). Untuk menjawab skenario tersebut, simulasi pada proyek ini menerapkan **Horizontal Scaling** (*scale-out*) dengan menjalankan beberapa container aplikasi Python identik (`app1`, `app2`, `app3`, hingga `app4`) yang masing-masing dibatasi `cpus: "0.5"` dan `memory: 256M` pada `docker-compose.yml`, lalu menempatkan **Nginx** (`nginx:alpine`, port `8080:80`) di depannya sebagai *Load Balancer*.
+Pada studi kasus **TicketGo**, sistem penjualan tiket mengalami kegagalan total ketika menghadapi lonjakan **1 juta pengguna dalam 1 menit** (*thundering herd*) karena server tunggal kehabisan koneksi dan CPU mencapai 100%. Untuk mengevaluasi strategi penanganannya, simulasi Docker Compose pada folder ini membandingkan dua pendekatan skalabilitas—**Vertical Scaling** (*scale-up*) dan **Horizontal Scaling** (*scale-out*)—menggunakan parameter uji yang sama pada `load_test.py`: `TOTAL_REQUESTS = 300` dan `CONCURRENCY = 30` (dikirim per *batch* 30 *thread* ke `http://localhost:8080/`).
 
-Pada `app/app.py`, setiap instance menjalankan `ThreadingHTTPServer` di port `8000` dengan simulasi beban kerja `time.sleep(0.05)` (50 ms per request) dan mengembalikan identitas `INSTANCE_ID`. Sementara itu, `nginx/nginx.conf` mendefinisikan blok `upstream app_backend` tanpa parameter penjadwalan khusus sehingga Nginx menggunakan algoritma bawaan **Round Robin** untuk membagi request secara bergiliran dan merata ke seluruh backend yang aktif (*Workload Distribution* dan *Resource Pooling*).
-
----
-
-### 2. Bukti Distribusi Beban dari Load Test Horizontal
-
-Pengujian dilakukan menggunakan `load_test.py` dengan mengirim `TOTAL_REQUESTS = 300` pada `CONCURRENCY = 30` (diproses per *batch* 30 *thread* secara konkuren) ke `http://localhost:8080/`. Berdasarkan tangkapan layar pada folder `bukti/` dan catatan `JURNAL.md`, distribusi request pada dua skenario Horizontal Scaling adalah sebagai berikut:
-
-| Instance | Resource per Instance | Horizontal 3 Instance (`3.Instance_load_test.png`) | Horizontal 4 Instance (`4.Instance_load_test.png`) |
-|---|---|---:|---:|
-| `app1` | 0,5 CPU, 256 MB RAM | 100 request (33,33%) | 75 request (25,00%) |
-| `app2` | 0,5 CPU, 256 MB RAM | 100 request (33,33%) | 75 request (25,00%) |
-| `app3` | 0,5 CPU, 256 MB RAM | 100 request (33,33%) | 75 request (25,00%) |
-| `app4` | 0,5 CPU, 256 MB RAM | - | 75 request (25,00%) |
-| **Total Request** | - | **300 (100% sukses, 0 gagal)** | **300 (100% sukses, 0 gagal)** |
-
-Data di atas membuktikan bahwa *load balancing* berjalan efektif: tidak ada satu pun instance yang menanggung seluruh trafik, dan ketika `app4` ditambahkan pada skenario *scale-up* manual, beban tiap instance langsung turun dari **100 request menjadi 75 request** (-25% beban per instance). Secara bersamaan, beban konkuren per *batch* pada tiap container turun dari **10 thread/instance** (pada 3 instance) menjadi **7–8 thread/instance** (pada 4 instance).
+Aplikasi backend pada `app/app.py` menjalankan `ThreadingHTTPServer` di port `8000` dengan simulasi pemrosesan `time.sleep(0.05)` (50 ms per request) dan mengembalikan `INSTANCE_ID` masing-masing container. Di depan backend, `nginx/nginx.conf` meneruskan trafik melalui blok `upstream app_backend` menggunakan algoritma bawaan **Round Robin**. Seluruh pengujian dijalankan di lingkungan lokal (tercatat pada bukti pengujian di perangkat MacBook Pro dengan RAM 36 GB).
 
 ---
 
-### 3. Analisis Performa: Efisiensi Scale-Out (3 → 4 Instance) vs Vertical Scaling (1 Instance)
+### 2. Analisis Vertical Scaling (*Scale-Up* pada 1 Instance)
 
-Berdasarkan `bukti/1.Instance_load_test.png`, `bukti/3.Instance_load_test.png`, `bukti/4.Instance_load_test.png`, serta `susunan/jawaban-kelompok.md`, perbandingan metrik ketiga skenario uji adalah:
+Pada skenario **Vertical Scaling** (`1.Instance_setup.png`, `1.Instance_docker.png`, serta konfigurasi aktif pada `docker-compose.yml`), seluruh resource dipusatkan pada satu container aplikasi (`app1`) dengan batas **`cpus: 2`** dan **`memory: 1g`** (`1024 MB`), sementara `app2`, `app3`, dan `app4` dinonaktifkan baik di `docker-compose.yml` maupun `nginx/nginx.conf`.
+
+Hasil `load_test.py` (`1.Instance_load_test.png`) mencatat:
+- **Distribusi request:** `app1` menangani seluruh **300 request** (100% sukses, 0 gagal).
+- **Durasi total:** **12,13 detik**.
+- **Rata-rata latensi:** **471,55 ms**.
+- **Throughput:** **24,74 req/detik**.
+
+**Karakteristik, Keunggulan, dan Keterbatasan Vertical Scaling:**
+- **Keunggulan kesederhanaan & konsistensi:** Karena hanya ada satu proses aplikasi, tidak diperlukan mekanisme pembagian trafik yang kompleks ataupun sinkronisasi *in-memory state* antar-instance.
+- **Bottleneck antrean proses tunggal:** Meskipun `app1` diberi 2 CPU dan 1 GB RAM serta menggunakan `ThreadingHTTPServer`, seluruh 30 request konkuren per *batch* tetap mengantre pada satu proses dan satu *socket* (`app1:8000`). Akibatnya, rata-rata latensi melonjak hingga **471,55 ms**—lebih dari sembilan kali lipat waktu simulasi kerja `50 ms`—dan *throughput* tertahan di **24,74 req/detik**.
+- **Batas keras & Single Point of Failure (SPOF):** Peningkatan kapasitas hanya bisa dilakukan sampai batas maksimum perangkat keras satu mesin (*hardware ceiling*), umumnya membutuhkan *restart* container saat batas resource diubah, dan jika `app1` mengalami gangguan, ketersediaan layanan langsung turun menjadi **0%** (*total downtime*).
+
+---
+
+### 3. Analisis Horizontal Scaling (*Scale-Out* pada 3 dan 4 Instance)
+
+Pada skenario **Horizontal Scaling**, beban dibagi ke beberapa container identik yang masing-masing hanya diberi **`cpus: "0.5"`** dan **`memory: 256M`**, lalu Nginx mendistribusikan request secara bergiliran (Round Robin) ke `app1`–`app3` (skenario awal) dan `app1`–`app4` (setelah *scale-up* manual).
+
+Hasil `load_test.py` pada folder `bukti/` (`3.Instance_load_test.png` dan `4.Instance_load_test.png`) mencatat:
+- **3 Instance Horizontal** (total `1,5` CPU, `768 MB` RAM):
+  - Distribusi: `app1: 100`, `app2: 100`, `app3: 100` (masing-masing **33,33%**, 0 gagal).
+  - Durasi **0,70 detik**, rata-rata latensi **64,34 ms**, *throughput* **429,12 req/detik**.
+- **4 Instance Horizontal** (total `2` CPU, `1024 MB` RAM):
+  - Distribusi: `app1: 75`, `app2: 75`, `app3: 75`, `app4: 75` (masing-masing **25,00%**, 0 gagal).
+  - Durasi **0,65 detik**, rata-rata latensi **58,64 ms**, *throughput* **460,67 req/detik**.
+
+**Karakteristik, Keunggulan, dan Tantangan Horizontal Scaling:**
+- **Pemecahan bottleneck koneksi & latensi mendekati baseline:** Dengan membagi 30 request konkuren per *batch* ke 3 instance (10 request/instance) dan 4 instance (7–8 request/instance), antrean di tiap backend berkurang drastis. Selisih latensi di atas waktu tidur simulasi `50 ms` hanya tersisa **14,34 ms** (3 instance) dan **8,64 ms** (4 instance) yang mencerminkan *overhead* reverse proxy Nginx dan pembukaan koneksi, bukan kemacetan antrean backend.
+- **Efek scale-out (3 → 4 instance):** Penambahan instance ke-4 meningkatkan *throughput* sebesar **7,35%** (`429,12` → `460,67 req/detik`) dan menurunkan latensi **8,86%** (`64,34` → `58,64 ms`). Kenaikan ini jauh lebih moderat dibanding lompatan dari 1 ke 3 instance karena pada beban 300 request tiap container sudah belum jenuh (*diminishing returns* pada beban uji kecil).
+- **Kompleksitas baru di sisi data dan load balancer:** Sesuai analisis Assyifa dan Rovino, membagi trafik secara Round Robin menuntut aplikasi bersifat *stateless*—data stok tiket dan sesi pengguna harus disimpan di database transaksional atau *cache* bersama (mis. Redis) agar tidak terjadi *double booking*. Selain itu, Nginx tunggal tetap berisiko menjadi SPOF apabila tidak dibuat redundan.
+
+---
+
+### 4. Perbandingan Langsung: Horizontal vs Vertical Scaling
 
 | Parameter | Vertical (1 Instance) | Horizontal (3 Instance) | Horizontal (4 Instance) |
 |---|---:|---:|---:|
-| **Total Alokasi Resource** | 2 CPU, 1024 MB RAM | 1,5 CPU, 768 MB RAM | 2 CPU, 1024 MB RAM |
+| **Resource per Instance** | 2 CPU, 1024 MB RAM | 0,5 CPU, 256 MB RAM | 0,5 CPU, 256 MB RAM |
+| **Total Resource** | 2 CPU, 1024 MB RAM | 1,5 CPU, 768 MB RAM | 2 CPU, 1024 MB RAM |
+| **Distribusi 300 Request** | `app1`: 300 (100%) | 100 / instance (33,33%) | 75 / instance (25,00%) |
 | **Success Rate** | 100,00% (300/300) | 100,00% (300/300) | 100,00% (300/300) |
-| **Durasi Total** | 12,13 detik | 0,70 detik | 0,65 detik |
+| **Durasi Eksekusi** | 12,13 detik | 0,70 detik | 0,65 detik |
 | **Rata-rata Latensi** | 471,55 ms | 64,34 ms | 58,64 ms |
 | **Throughput** | 24,74 req/detik | 429,12 req/detik | 460,67 req/detik |
+| **Risiko SPOF Layer Aplikasi** | Tinggi (1 instance tunggal) | Lebih rendah (3 instance) | Lebih rendah (4 instance) |
 
-Dari hasil eksperimen tersebut, terdapat tiga temuan utama terkait efektivitas Horizontal Scaling:
-
-1. **Horizontal Scaling Lebih Unggul Bahkan dengan Total Resource Lebih Kecil**
-   Pada konfigurasi **3 instance horizontal**, total resource yang dialokasikan sebenarnya **lebih kecil** (`1,5` CPU dan `768 MB` RAM) dibandingkan **1 instance vertical** (`2` CPU dan `1 GB` RAM). Namun, 3 instance horizontal mampu menekan rata-rata latensi sebesar **86,36%** (dari `471,55 ms` menjadi `64,34 ms`) dan meningkatkan *throughput* hingga **17,35 kali lipat** (dari `24,74` menjadi `429,12 req/detik`). Pada 1 instance vertical, seluruh 30 request per *batch* mengantre pada satu proses dan satu *socket* `app1:8000`, sehingga waktu respons membengkak jauh di atas waktu kerja simulasi `50 ms` (`time.sleep(0.05)`).
-
-2. **Perbandingan Apple-to-Apple pada Resource Setara (4 Horizontal vs 1 Vertical)**
-   Saat di-scale up menjadi **4 instance horizontal**, total alokasi resource menjadi **2 CPU dan 1024 MB RAM**—identik dengan skenario 1 instance vertical. Pada kapasitas total yang sama persis, Horizontal Scaling 4 instance menghasilkan rata-rata latensi **87,56% lebih rendah** (`58,64 ms` vs `471,55 ms`) dan *throughput* **18,62 kali lebih tinggi** (`460,67` vs `24,74 req/detik`). Hal ini menunjukkan bahwa untuk trafik konkuren tinggi seperti *thundering herd* TicketGo, mendistribusikan koneksi ke banyak *worker/instance* jauh lebih efektif daripada memperbesar kapasitas satu node tunggal.
-
-3. **Efek Penambahan dari 3 ke 4 Instance (*Diminishing Returns* pada Beban Kecil)**
-   Penambahan instance ke-4 memang tetap memperbaiki performa—durasi turun dari `0,70` menjadi `0,65` detik, latensi turun **8,86%** (`64,34 ms` → `58,64 ms`, sehingga selisih *overhead* di atas `50 ms` mengecil dari `14,34 ms` menjadi `8,64 ms`), dan *throughput* naik **7,35%** (`429,12` → `460,67 req/detik`). Namun, persentase lonjakan ini jauh lebih kecil dibandingkan lompatan dari 1 ke 3 instance karena pada 3 instance tiap container sudah berada di bawah titik jenuhnya untuk beban `300` request (`CONCURRENCY = 30`). Dalam konteks produksi, *scale-out* baru memberikan peningkatan linear yang besar apabila tiap instance yang ada memang sudah mendekati saturasi.
+Dari tabel di atas, dapat ditarik tiga perbandingan kunci:
+1. **Performa jauh lebih unggul bahkan dengan resource lebih kecil:** Konfigurasi **3 instance horizontal** (`1,5` CPU, `768 MB` RAM) menggunakan total resource lebih kecil daripada 1 instance vertical (`2` CPU, `1024 MB` RAM), tetapi menekan latensi sebesar **86,36%** dan menaikkan *throughput* **17,35 kali lipat**.
+2. **Perbandingan setara (*apple-to-apple*) pada 2 CPU dan 1024 MB RAM:** Dibandingkan 1 instance vertical, **4 instance horizontal** mencatat latensi **87,56% lebih rendah** (`58,64 ms` vs `471,55 ms`) dan *throughput* **18,62 kali lebih tinggi** (`460,67` vs `24,74 req/detik`).
+3. **Kesesuaian untuk TicketGo:** Untuk skenario *thundering herd* pada TicketGo, **Horizontal Scaling** jelas jauh lebih tangguh dibandingkan Vertical Scaling karena mampu melayani koneksi konkuren secara paralel, dapat diperluas melampaui batas kapasitas satu server fisik, dan meminimalkan dampak kegagalan satu instance. Sebaliknya, Vertical Scaling hanya relevan sebagai opsi cepat untuk aplikasi *stateful* sederhana dengan trafik rendah–menengah yang belum terdistribusi.
 
 ---
 
-### 4. Keterbatasan Simulasi dan Kesiapan Menuju Arsitektur Cloud Skalabel
+### 5. Keterbatasan Simulasi dan Transformasi Menuju Auto-Scaling Cloud
 
-Mengacu pada `README.md`, `JURNAL.md`, kode sumber, serta catatan kritis dari anggota lain (Amirah, Assyifa, dan Rovino), penerapan Horizontal Scaling pada simulasi ini masih memiliki beberapa keterbatasan dibanding sistem *production* cloud:
+Meskipun simulasi membuktikan keunggulan Horizontal Scaling atas Vertical Scaling, terdapat sejumlah keterbatasan penting dibanding arsitektur cloud *production* (seperti **AWS Auto Scaling Group** atau **Kubernetes HPA**):
 
-1. **Skalabilitas Masih Manual (*Static* vs *Dynamic Scalability*)**
-   Di `docker-compose.yml` dan `nginx/nginx.conf`, penambahan `app4` (maupun pengembalian ke 1 instance untuk uji vertical) dilakukan secara manual dengan menyunting file konfigurasi dan me-restart container—bahkan di `JURNAL.md` tercatat sempat menimbulkan kendala *orphan containers* saat jumlah instance dikurangi. Pada layanan cloud nyata seperti **AWS Auto Scaling Group** atau **Kubernetes HPA**, proses *scale-out* dan *scale-in* berjalan otomatis berdasarkan metrik trafik menggunakan komponen berikut:
-   - **Metric Collector** (mis. Prometheus / AWS CloudWatch) untuk memantau CPU, memori, latensi, dan jumlah request/detik.
-   - **Auto-Scaler & Scaling Policy** untuk mengambil keputusan kapan menambah atau mengurangi instance beserta batas `min` dan `max` instance (mencegah pemborosan biaya *pay-as-you-go* saat trafik sepi sekaligus memastikan kapasitas cukup saat puncak).
-   - **Health Check & Dynamic Load Balancer** untuk memverifikasi kesiapan instance baru sebelum menerima trafik dan mengeluarkan instance yang mati secara otomatis.
-   - **Scheduled Scaling** untuk menaikkan kapasitas sebelum jam penjualan tiket dibuka agar sistem tidak tertinggal oleh waktu *provisioning* (*cold start*).
-
-2. **Keterbatasan Lingkungan Uji, Aplikasi, dan Resiliensi**
-   - Pengujian `load_test.py` hanya mengirim `300` request secara lokal (tercatat dijalankan pada perangkat MacBook Pro RAM 36 GB) dengan `app/app.py` yang *stateless* (`time.sleep(0.05)` tanpa operasi database). Ini belum membuktikan ketahanan terhadap **1 juta pengguna dalam 1 menit** (~16.667 request/detik rata-rata).
-   - Catatan `README.md` meminta pencatatan skenario saat **1 instance dimatikan ketika load test berjalan**, namun bukti eksekusi uji *failover* tersebut belum didokumentasikan di `JURNAL.md` maupun `bukti/`. Selain itu, pada `nginx/nginx.conf` baru terdapat 1 instance Nginx (`worker_processes 1;`) tanpa redundansi Load Balancer maupun konfigurasi *health check* aktif, sehingga Nginx masih berpotensi menjadi *Single Point of Failure* (SPOF).
-   - Untuk aplikasi pemesanan tiket nyata, Horizontal Scaling harus dipadukan dengan **sinkronisasi data/stok terpusat** (database transaksional atau *distributed cache* seperti Redis agar tidak terjadi *double booking*) serta **Waiting Room** (untuk membatasi laju masuk pengguna pada detik-detik awal *thundering herd*).
+1. **Skalabilitas Manual vs Dynamic Scalability:** Penambahan `app4` pada `docker-compose.yml` dan `nginx/nginx.conf` masih dilakukan manual (bahkan sempat menimbulkan kendala *orphan containers* di `JURNAL.md`). Pada cloud nyata, penskalaan otomatis membutuhkan **Metric Collector** (Prometheus/CloudWatch), **Auto-Scaler & Scaling Policy** (menambah instance saat beban puncak dan menguranginya saat sepi agar hemat biaya *pay-as-you-go*), **Health Check**, **Dynamic Load Balancer**, serta **Scheduled Scaling** sebelum penjualan tiket dibuka agar tidak terkena jeda *warm-up*.
+2. **Kesenjangan Skala Uji dan Uji Failover:** Pengujian lokal dengan `300` request dan `app.py` *stateless* (`time.sleep(0.05)` tanpa operasi database) belum membuktikan ketahanan terhadap **1 juta pengguna dalam 1 menit** (~16.667 req/detik rata-rata). Selain itu, skenario mematikan 1 instance saat *load test* berjalan (catatan `README.md`) belum tercatat hasilnya pada `JURNAL.md` maupun `bukti/`, dan `nginx/nginx.conf` baru menjalankan 1 proses (`worker_processes 1;`) tanpa redundansi Load Balancer.
+3. **Pengendalian Lonjakan & Konsistensi Data:** Pada skala produksi TicketGo, Horizontal Scaling perlu dikombinasikan dengan **Waiting Room** (seperti Cloudflare Waiting Room dan batas waktu pembayaran ala KAI) untuk meredam puncak *thundering herd*, serta **sinkronisasi database/cache terpusat** agar distribusi Round Robin tetap menjaga integritas stok tiket.
 
 ---
 
-### 5. Kesimpulan
+### 6. Kesimpulan
 
-Berdasarkan seluruh hasil pengujian dalam folder tugas ini, **Horizontal Scaling terbukti jauh lebih tangguh dan efisien dibandingkan Vertical Scaling** untuk menghadapi lonjakan trafik konkuren. Pada alokasi resource total yang sama (2 CPU dan 1024 MB RAM), 4 instance horizontal mampu mempertahankan waktu respons mendekati waktu pemrosesan dasar (`58,64 ms` terhadap simulasi `50 ms`) dan mencatat *throughput* **18,62 kali lebih tinggi** daripada 1 instance vertical. Meski demikian, agar mampu menopang skenario *thundering herd* TicketGo di lingkungan *production*, pola Horizontal Scaling ini harus dilengkapi mekanisme *auto-scaling* otomatis, *scheduled scaling*, Load Balancer yang redundan, sinkronisasi stok terpusat, serta *waiting room*.
+Perbandingan eksperimental menunjukkan bahwa **Horizontal Scaling jauh lebih efektif dan tangguh dibandingkan Vertical Scaling** dalam menangani beban trafik konkuren tinggi: pada total alokasi resource yang sama (`2` CPU dan `1024 MB` RAM), 4 instance horizontal menurunkan latensi sebesar **87,56%** dan menghasilkan *throughput* **18,62 kali lipat** lebih tinggi dibanding 1 instance vertical. Vertical Scaling tetap lebih sederhana untuk skala kecil, namun cepat menemui bottleneck proses tunggal dan risiko SPOF. Untuk menghadapi kasus *thundering herd* TicketGo di lingkungan *production*, arsitektur **Horizontal Scaling** yang dipadukan dengan *auto-scaling*, *scheduled scaling*, Load Balancer redundan, sinkronisasi data terpusat, dan *waiting room* merupakan solusi yang paling tepat.
