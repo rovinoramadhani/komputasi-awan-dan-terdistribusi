@@ -8,8 +8,8 @@
 |--------------------------------|--------------|-------------------------------------------------------------------------------------------------------------------------------------------------------|
 | Rovino Ramadhani               | 103072400031 | Implementasi kode program, konfigurasi Docker Compose dan Nginx, load testing, troubleshooting, dokumentasi bukti pengujian, dan analisis 4 instance. |
 | Erastus Liubeta Septian        | 103072400020 |                                                                                                                                                       |
-| Assyifa Dwi Safitri            | 103072400064 |                                                                                                                                                       |
-| Amirah Essary Yunsarah Sujuthi | 103072400077 |                                                                                                                                                       |
+| Assyifa Dwi Safitri            | 103072400064 | Analisis skenario 3 instance, distribusi beban, dan implikasi penerapan pada TicketGo. |
+| Amirah Essary Yunsarah Sujuthi | 103072400077 | Analisis skenario 1 instance dan perbandingan hasil vertical/horizontal scaling serta auto-scaling untuk TicketGo. |
 
 ## Pembagian Tanggung Jawab
 
@@ -26,12 +26,150 @@
 9. Menyusun analisis empat instance, termasuk penerapan pada TicketGo, keterbatasan manual scaling, serta efisiensi
    resource dan biaya pada lingkungan production.
 
+### Assyifa Dwi Safitri
+
+1. Menyusun [analisis skenario 3 instance](analisis-assyifadwi.md), termasuk hasil distribusi request dengan round-robin dan evaluasi hasil load test.
+2. Membahas keterbatasan simulasi, kebutuhan auto-scaling dan redundansi load balancer, sinkronisasi data, Waiting Room, serta pertimbangan biaya untuk TicketGo.
+
+### Amirah Essary Yunsarah Sujuthi
+
+1. Menyusun [analisis skenario 1 instance](analisis-amirah.md) dan membandingkan hasil vertical scaling dengan horizontal scaling pada 3 dan 4 instance.
+2. Membahas interpretasi hasil load test, keterbatasan simulasi, kebutuhan auto-scaling, serta penerapan scaling pada TicketGo.
 
 
 
-# Jawaban Kelompok
+
+## Jawaban Kelompok
+
+### 1. Bukti Distribusi Beban dari Load Test Horizontal
+
+Pengujian dilakukan dengan mengirimkan 300 request menggunakan concurrency 30 thread melalui Nginx sebagai Load
+Balancer, dengan dua konfigurasi Horizontal Scaling.
+
+| Instance      | 3 Instance | 4 Instance |
+|---------------|-----------:|-----------:|
+| app1          |        100 |         75 |
+| app2          |        100 |         75 |
+| app3          |        100 |         75 |
+| app4          |          - |         75 |
+| Total request |        300 |        300 |
+| Request gagal |          0 |          0 |
+| Success rate  |       100% |       100% |
+
+Hasil pengujian membuktikan bahwa Nginx berhasil menerapkan Workload Distribution menggunakan algoritma Round Robin.
+Pada konfigurasi tiga instance, masing-masing menangani 33,33% dari total request, sedangkan pada konfigurasi empat
+instance masing-masing menangani 25%.
+
+Seluruh instance berhasil menerima dan memproses request secara merata tanpa terjadi kegagalan selama pengujian.
+
+### 2. Perbandingan Horizontal Scaling dan Vertical Scaling
+
+Perbandingan dilakukan menggunakan parameter load test yang sama dengan konfigurasi resource dan jumlah instance yang
+berbeda.
+
+| Parameter         | Horizontal 3 | Horizontal 4 |  Vertical 1 |
+|-------------------|-------------:|-------------:|------------:|
+| CPU per instance  |          0,5 |          0,5 |           2 |
+| RAM per instance  |       256 MB |       256 MB |        1 GB |
+| Total CPU         |          1,5 |            2 |           2 |
+| Total RAM         |       768 MB |      1024 MB |     1024 MB |
+| Total request     |          300 |          300 |         300 |
+| Concurrency       |           30 |           30 |          30 |
+| Request berhasil  |          300 |          300 |         300 |
+| Request gagal     |            0 |            0 |           0 |
+| Success rate      |         100% |         100% |        100% |
+| Durasi            |   0,70 detik |   0,65 detik | 12,13 detik |
+| Rata-rata latensi |     64,34 ms |     58,64 ms |   471,55 ms |
+| Throughput        | 429,12 req/s | 460,67 req/s | 24,74 req/s |
+
+Berdasarkan hasil eksperimen kelompok, terdapat beberapa temuan:
+
+- Penambahan instance dari tiga menjadi empat meningkatkan throughput sekitar 7,35%.
+- Horizontal Scaling empat instance menghasilkan latensi sekitar 87,56% lebih rendah dibandingkan Vertical Scaling.
+- Dengan total alokasi CPU dan RAM yang sama, Horizontal Scaling empat instance menghasilkan throughput sekitar 18,62
+  kali lebih tinggi dibandingkan Vertical Scaling.
+
+Berdasarkan hasil tersebut, kelompok kami menilai Horizontal Scaling lebih cocok untuk menghadapi fenomena *thundering
+herd* pada TicketGo karena beban dapat ditangani oleh beberapa instance secara bersamaan.
+
+Horizontal Scaling juga berpotensi menjaga ketersediaan aplikasi apabila salah satu instance mengalami gangguan.
+Sebaliknya, Vertical Scaling masih bergantung pada satu instance aplikasi.
+
+Namun, ketahanan terhadap kegagalan instance belum diuji secara langsung. Pengujian ini juga belum membuktikan kemampuan
+sistem dalam menangani satu juta pengguna dalam satu menit karena aplikasi dan jumlah request yang digunakan masih
+terbatas.
+
+### 3. Keterbatasan Simulasi Dibandingkan Auto-Scaling Cloud
+
+Simulasi menggunakan Docker Compose belum menerapkan Dynamic Scalability karena penambahan dan pengurangan instance
+masih dilakukan secara manual melalui konfigurasi `docker-compose.yml` dan `nginx.conf`.
+
+Berbeda dengan AWS Auto Scaling Group, kapasitas instance dapat disesuaikan secara otomatis berdasarkan metrik
+penggunaan resource dan kondisi trafik.
+
+Untuk mengubah proses manual tersebut menjadi otomatis, diperlukan beberapa komponen:
+
+1. **Metric Collector** - Mengumpulkan metrik penggunaan CPU, RAM, jumlah request, dan latensi aplikasi menggunakan
+   Prometheus atau AWS CloudWatch.
+2. **Auto-Scaler** - Menentukan kapan instance perlu ditambah atau dikurangi berdasarkan metrik yang dikumpulkan.
+3. **Instance Provisioning** - Menjalankan atau menghentikan instance berdasarkan keputusan Auto-Scaler.
+4. **Health Check** - Memastikan instance dalam kondisi normal dan siap menerima request.
+5. **Dynamic Load Balancer** - Memperbarui daftar instance tujuan secara otomatis tanpa perubahan konfigurasi manual.
+6. **Scaling Policy** - Menentukan batas minimum dan maksimum instance serta kondisi penambahan atau pengurangan
+   instance.
+
+Berikut gambaran alur apabila simulasi dikembangkan menjadi sistem auto-scaling:
+
+```mermaid
+flowchart TD
+    A[User Traffic] --> B[Load Balancer]
+    B --> C[Application Instances]
+    C --> D[Metric Collector]
+    B --> D
+    D --> E[Auto-Scaler]
+    E --> F{Evaluasi Metrik}
+    F -->|Beban Tinggi| G[Tambah Instance]
+    F -->|Beban Normal| H[Pertahankan Instance]
+    F -->|Beban Rendah| I[Kurangi Instance]
+    G --> J[Health Check]
+    J -->|Instance Siap| K[Update Load Balancer]
+    I --> L[Keluarkan Instance dari Load Balancer]
+    L --> M[Hentikan Instance]
+    K --> B
+    M --> B
+    H --> D
+```
+
+Auto-scaling juga membutuhkan waktu untuk menjalankan instance baru hingga siap menerima trafik. Oleh karena itu,
+TicketGo dapat menggunakan Scheduled Scaling untuk meningkatkan kapasitas sebelum penjualan tiket dibuka, kemudian
+menyesuaikan kapasitas secara otomatis berdasarkan trafik yang masuk.
 ## Analisis 3 Instance - Ditulis oleh Assyifa Dwi Safitri
 
+Dengan 3 instance, beban trafik dibagi rata ke app1, app2, dan app3. Ibarat ada 30 request yang masuk, masing-masing instance menangani 10 request. Hasil load test menunjukkan hal yang sama: dari 300 request, app1, app2, dan app3 masing-masing menangani tepat 100 request. Pembagian yang sama persis ini terjadi karena Nginx memakai algoritma round-robin secara default, yaitu menyerahkan request secara bergiliran ke setiap backend. Ini menjadi bukti bahwa Load Balancer penting agar beban tidak menumpuk pada salah satu instance.
+
+Sebanyak 300 request berhasil diproses (success rate 100%, gagal 0) dalam waktu 0,70 detik, dengan rata-rata latensi 64,34 ms dan throughput 429,12 request/detik. Latensi tersebut hanya sedikit di atas waktu kerja simulasi pada app.py (time.sleep(0.05) atau 50 ms). Selisih sekitar 14 ms kemungkinan berasal dari proses proxy di Nginx dan pembuatan koneksi, bukan dari antrean di dalam instance.
+
+Namun, hasil tersebut belum tentu bisa dikatakan bagus karena pengujian dilakukan secara lokal menggunakan MacBook M3 Pro dengan RAM 36 GB, dan keempat container (3 app dan 1 Nginx) berbagi satu mesin yang sama. Beban 300 request yang selesai kurang dari 1 detik juga masih sangat jauh dari kasus TicketGo, yaitu 1 juta pengguna dalam 1 menit. Simulasi ini lebih menggambarkan bagaimana trafik dibagi antar-container, mirip dengan konsep distribusi trafik antar-replika pada Kubernetes.
+
+Terdapat beberapa hal yang perlu diperhatikan apabila konsep 3 instance ini diterapkan pada TicketGo:
+
+1. Kapasitas tetap dan manual
+
+Jumlah instance ditentukan di awal dan hanya bisa diubah secara manual melalui docker-compose.yml dan nginx.conf. Saat penjualan tiket dibuka, trafik bisa naik tiba-tiba tanpa bisa diprediksi, sehingga 3 instance bisa langsung kewalahan sebelum developer sempat menambah instance. Di sinilah auto-scaling, seperti pada Kubernetes atau AWS Auto Scaling Group, dibutuhkan untuk menyesuaikan jumlah instance dengan kebutuhan.
+
+2. Nginx sebagai titik tunggal kegagalan
+
+Instance aplikasi sudah ada tiga, tetapi Load Balancer hanya satu. Jika Nginx mati, seluruh aplikasi tidak bisa diakses meskipun ketiga instance sehat. Pada production, Load Balancer sendiri perlu dibuat redundan, misalnya dengan layanan seperti AWS ELB yang tersebar di beberapa zona.
+
+3. Sinkronisasi data
+
+Round-robin hanya aman jika setiap instance bisa menangani request apa pun. Untuk TicketGo, data stok tiket dan sesi pengguna harus disimpan di database atau cache bersama, bukan di memori masing-masing instance. Jika tidak, bisa terjadi tiket terjual ganda atau pengguna kehilangan sesi karena request berikutnya jatuh ke instance lain.
+
+4. Waiting Room
+
+Penambahan instance saja belum cukup untuk menangani kasus TicketGo. Akan lebih baik jika menggunakan Waiting Room seperti yang disediakan Cloudflare untuk membatasi jumlah pengguna yang masuk secara bersamaan.
+
+Dari sisi biaya, ketika trafik sedang sepi, bisa saja satu instance sudah cukup untuk menangani seluruh trafik, sedangkan dua instance lainnya menganggur. Sebaliknya, ketika trafik melonjak, belum tentu 3 instance cukup. Pada layanan pay-as-you-go seperti AWS, instance yang menyala tetapi tidak dipakai secara optimal tetap menghasilkan biaya. Tanpa auto-scaling, perusahaan bisa mengalami pemborosan hanya untuk menangani penjualan tiket dalam satu waktu tertentu.
 ## Analisis 4 Instance - Ditulis Oleh Rovino Ramadhani
 
 Dengan menggunakan 4 instance, beban trafik yang sebelumnya ditangani oleh tiga instance dapat dibagi menjadi lebih
@@ -80,6 +218,72 @@ instance yang menganggur. Tanpa auto-scaling, perusahaan bisa mengalami pemboros
 penjualan tiket dalam satu waktu tertentu.
 ## Analisis 1 Instance - Ditulis Oleh Amirah Essary Yunsarah Sujuthi
 
+## 1. Bukti Distribusi Beban (Load Distribution Evidence)
+
+Pengujian dilakukan dengan mengirimkan 300 request menggunakan concurrency 30 thread melalui Nginx Load Balancer.
+
+Pada pengujian menggunakan 3 instance, hasil load test menunjukkan bahwa setiap instance menerima 100 request. Seluruh 300 request berhasil diproses tanpa kegagalan.
+
+![Load Test 3 Instance](bukti/3.Instance_load_test.png)
+
+Ketika jumlah instance ditambahkan menjadi 4, setiap instance menerima 75 request. Hal ini menunjukkan bahwa Nginx berhasil membagi beban secara merata ke seluruh instance yang tersedia.
+
+![Load Test 4 Instance](bukti/4.Instance_load_test.png)
+
+Hasil tersebut membuktikan bahwa penambahan instance dapat mengurangi jumlah request yang ditangani oleh setiap instance. Ibarat terdapat 20 request yang masuk, dengan 4 instance masing-masing dapat menangani 5 request apabila pembagiannya merata.
+
+## 2. Perbandingan Horizontal Scaling dan Vertical Scaling
+
+Berdasarkan hasil pengujian, diperoleh perbandingan berikut:
+
+| Parameter | Vertical (1) | Horizontal (3) | Horizontal (4) |
+|---|---:|---:|---:|
+| Total request | 300 | 300 | 300 |
+| Request berhasil | 300 | 300 | 300 |
+| Request gagal | 0 | 0 | 0 |
+| Latensi rata-rata | 471,55 ms | 64,34 ms | 58,64 ms |
+| Throughput | 24,74 | 429,12 | 460,67 req/s |
+
+Pada Vertical Scaling, seluruh request ditangani oleh satu instance meskipun telah diberikan resource sebesar 2 CPU dan RAM 1 GB. Sementara itu, Horizontal Scaling memungkinkan request dibagi ke beberapa instance sehingga beban tidak terpusat pada satu server.
+
+Hasil pengujian menunjukkan bahwa Horizontal Scaling dengan 4 instance memiliki latensi lebih rendah dan throughput lebih tinggi dibandingkan dua skenario lainnya.
+
+Menurut saya, Horizontal Scaling lebih sesuai untuk kasus TicketGo karena lonjakan pengguna dapat dibagi ke beberapa instance melalui Load Balancer. Namun, hasil simulasi ini belum membuktikan bahwa sistem mampu menangani satu juta pengguna dalam satu menit karena pengujian masih terbatas pada 300 request.
+
+## 3. Keterbatasan Simulasi dan Auto-Scaling
+
+Simulasi menggunakan Docker Compose masih memiliki keterbatasan karena penambahan instance dilakukan secara manual dengan mengubah konfigurasi `docker-compose.yml` dan `nginx.conf`.
+
+Berbeda dengan layanan cloud seperti AWS Auto Scaling Group yang dapat menambah atau mengurangi instance berdasarkan metrik penggunaan resource, seperti CPU dan jumlah request.
+
+Agar proses tersebut dapat berjalan otomatis, diperlukan beberapa komponen:
+
+| Komponen | Fungsi |
+|---|---|
+| Metric Collector | Mengumpulkan data penggunaan CPU, memori, dan request. |
+| Auto-Scaler | Menentukan kapan instance perlu ditambah atau dikurangi. |
+| Health Check | Memeriksa kondisi instance. |
+| Load Balancer | Membagikan trafik ke instance yang tersedia. |
+| Scaling Policy | Mengatur batas dan kondisi penambahan instance. |
+
+Pada penerapan TicketGo, penambahan instance juga perlu memperhatikan sinkronisasi data transaksi agar tidak terjadi pemesanan tiket ganda. Selain itu, Waiting Room dapat digunakan untuk mengatur antrean pengguna ketika penjualan tiket dibuka.
+
+Penggunaan Auto Scaling juga membantu menghemat biaya karena jumlah instance dapat disesuaikan dengan kondisi trafik. Ketika trafik meningkat, instance ditambahkan, sedangkan ketika trafik menurun, instance dapat dikurangi.
+
+Dengan demikian, simulasi ini memberikan gambaran dasar penerapan Horizontal Scaling dan Load Balancing, tetapi masih membutuhkan mekanisme otomatis dan pengelolaan data yang lebih baik untuk diterapkan pada lingkungan production.
+
+## Kesimpulan
+
+Berdasarkan pengujian, Nginx berhasil mendistribusikan 300 request secara merata ke 3 maupun 4 instance. Hasil eksperimen menunjukkan bahwa Horizontal Scaling memberikan performa lebih baik dibandingkan satu instance dengan resource lebih besar pada lingkungan pengujian ini.
+
+Oleh karena itu, Horizontal Scaling yang dikombinasikan dengan Load Balancer dan Auto Scaling merupakan pendekatan yang lebih sesuai untuk menghadapi lonjakan trafik seperti pada kasus TicketGo.
 ## Analisis Horizontal & Vertical Scaling - Ditulis Oleh Erastus Liubeta Septian
 ## Kesimpulan Kelompok
 
+Berdasarkan hasil pengujian, penggunaan Nginx sebagai Load Balancer berhasil mendistribusikan trafik secara merata tanpa
+kegagalan request. Horizontal Scaling menghasilkan latensi yang lebih rendah dan throughput yang lebih tinggi
+dibandingkan Vertical Scaling pada simulasi ini.
+
+Namun, penambahan instance secara manual masih memiliki keterbatasan dalam menghadapi perubahan trafik yang tidak dapat
+diprediksi. Oleh karena itu, penerapan auto-scaling diperlukan agar kapasitas sistem dapat menyesuaikan kebutuhan trafik
+secara otomatis, sekaligus menjaga ketersediaan layanan dan efisiensi penggunaan resource pada lingkungan production.

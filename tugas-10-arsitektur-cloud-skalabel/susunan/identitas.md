@@ -8,8 +8,8 @@
 |--------------------------------|--------------|-------------------------------------------------------------------------------------------------------------------------------------------------------|
 | Rovino Ramadhani               | 103072400031 | Implementasi kode program, konfigurasi Docker Compose dan Nginx, load testing, troubleshooting, dokumentasi bukti pengujian, dan analisis 4 instance. |
 | Erastus Liubeta Septian        | 103072400020 |                                                                                                                                                       |
-| Assyifa Dwi Safitri            | 103072400064 |                                                                                                                                                       |
-| Amirah Essary Yunsarah Sujuthi | 103072400077 |                                                                                                                                                       |
+| Assyifa Dwi Safitri            | 103072400064 | Analisis skenario 3 instance, distribusi beban, dan implikasi penerapan pada TicketGo. |
+| Amirah Essary Yunsarah Sujuthi | 103072400077 | Analisis skenario 1 instance dan perbandingan hasil vertical/horizontal scaling serta auto-scaling untuk TicketGo. |
 
 ## Pembagian Tanggung Jawab
 
@@ -25,6 +25,16 @@
 8. Mengumpulkan screenshot konfigurasi, status container, dan hasil load test sebagai bukti pengujian.
 9. Menyusun analisis empat instance, termasuk penerapan pada TicketGo, keterbatasan manual scaling, serta efisiensi
    resource dan biaya pada lingkungan production.
+
+### Assyifa Dwi Safitri
+
+1. Menyusun [analisis skenario 3 instance](analisis-assyifadwi.md), termasuk hasil distribusi request dengan round-robin dan evaluasi hasil load test.
+2. Membahas keterbatasan simulasi, kebutuhan auto-scaling dan redundansi load balancer, sinkronisasi data, Waiting Room, serta pertimbangan biaya untuk TicketGo.
+
+### Amirah Essary Yunsarah Sujuthi
+
+1. Menyusun [analisis skenario 1 instance](analisis-amirah.md) dan membandingkan hasil vertical scaling dengan horizontal scaling pada 3 dan 4 instance.
+2. Membahas interpretasi hasil load test, keterbatasan simulasi, kebutuhan auto-scaling, serta penerapan scaling pada TicketGo.
 
 
 
