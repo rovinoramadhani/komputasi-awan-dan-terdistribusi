@@ -23,7 +23,7 @@ jobs:
           fetch-depth: 0
           ssh-key: ${{ secrets.ACTION_DEPLOY_KEY }}
 
-      - name: Create tag and release
+      - name: Create or Update tag and release
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -33,14 +33,22 @@ jobs:
 
           TAG="tugas-${TASK}-submit"
 
-          if git ls-remote --exit-code --tags origin "refs/tags/$TAG" >/dev/null 2>&1; then
-            echo "Tag $TAG sudah ada."
-            exit 1
+          # 1. Selalu pindahkan tag ke commit terbaru dari branch main (HEAD)
+          echo "Memindahkan tag $TAG ke commit terbaru..."
+          git tag -f "$TAG"
+          git push origin -f "$TAG"
+
+          # 2. Cek apakah Release dengan tag tersebut sudah ada
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Release $TAG sudah ada. Menghapus release lama untuk diperbarui..."
+            # Hapus Release lama, tapi JANGAN hapus Tag-nya (--cleanup-tag=false)
+            gh release delete "$TAG" --yes --cleanup-tag=false
+          else
+            echo "Release $TAG belum ada. Membuat release baru..."
           fi
 
-          git tag "$TAG"
-          git push origin "$TAG"
-
+          # 3. Buat ulang Release (akan menggunakan tag yang sama dan generate notes terbaru)
+          echo "Membuat/memperbarui Release $TAG..."
           gh release create "$TAG" \
             --title "$TAG" \
             --generate-notes
