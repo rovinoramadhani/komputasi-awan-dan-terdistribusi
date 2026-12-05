@@ -23,6 +23,13 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         wget \
     && rm -rf /var/lib/apt/lists/*
 
+# Sinkron Waktu Indonesia
+ENV TZ=Asia/Jakarta
+RUN apt-get update && apt-get install -y tzdata && \
+    ln -sf /usr/share/zoneinfo/Asia/Jakarta /etc/localtime && \
+    echo "Asia/Jakarta" > /etc/timezone && \
+    rm -rf /var/lib/apt/lists/*
+
 # [IMPLEMENTASI KELOMPOK] Install Go — arsitektur dideteksi otomatis
 # (arm64 untuk Mac M3, amd64 untuk Linux dosen) agar image portabel.
 ARG GO_VERSION=1.21.13
@@ -51,7 +58,6 @@ RUN chmod +x provision.sh
 # [IMPLEMENTASI KELOMPOK] Salin script otomasi + jadwal cron ke dalam image.
 # Dijalankan oleh provision.sh saat container start (lihat ENTRYPOINT di bawah).
 COPY scripts/ /opt/provision/scripts/
-COPY cron/rvintech /opt/provision/cron/rvintech
 RUN chmod +x /opt/provision/scripts/*.sh
 
 # TODO 2: tentukan entrypoint yang menjalankan provision.sh saat container start
