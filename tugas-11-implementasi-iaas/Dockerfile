@@ -1,10 +1,20 @@
-# Simulasi "VM Linux kustom" - PT Rvintech Digital Indonesia
-# Base OS penuh (bukan slim/alpine) sesuai ketentuan tugas.
+# Simulasi "VM Linux kustom" - pakai base image OS penuh, BUKAN slim/alpine,
+# supaya mendekati pengalaman provisioning VM (banyak tool tersedia).
 FROM ubuntu:22.04
 
 ENV DEBIAN_FRONTEND=noninteractive
 
-# Tools: cron (penjadwal), rsync (backup), curl (health check), wget (unduh Go)
+# TODO 1: install tool yang dibutuhkan script otomasi kalian.
+# Contoh (sesuaikan dengan skenario yang dipilih):
+#   RUN apt-get update && apt-get install -y cron rsync curl && rm -rf /var/lib/apt/lists/*
+# [IMPLEMENTASI KELOMPOK]
+# Skenario: backup otomatis proyek klien + health check SLA (PT Rvintech Digital Indonesia).
+# Tool yang dipilih:
+#   - cron   : penjadwal backup & health check
+#   - rsync  : sinkronisasi backup (lebih production-like dari cp)
+#   - curl   : health check endpoint /health
+#   - wget   : unduh Go toolchain untuk aplikasi dummy klien
+#   - ca-certificates : HTTPS untuk unduhan Go
 RUN apt-get update && apt-get install -y --no-install-recommends \
         ca-certificates \
         cron \
@@ -13,7 +23,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         wget \
     && rm -rf /var/lib/apt/lists/*
 
-# Install Go — arsitektur dideteksi otomatis (arm64 untuk Mac M3, amd64 untuk Linux dosen)
+# [IMPLEMENTASI KELOMPOK] Install Go — arsitektur dideteksi otomatis
+# (arm64 untuk Mac M3, amd64 untuk Linux dosen) agar image portabel.
 ARG GO_VERSION=1.21.13
 RUN ARCH=$(dpkg --print-architecture) && \
     wget -q "https://go.dev/dl/go${GO_VERSION}.linux-${ARCH}.tar.gz" -O /tmp/go.tgz && \
@@ -22,7 +33,9 @@ RUN ARCH=$(dpkg --print-architecture) && \
     ln -sf /usr/local/go/bin/go /usr/local/bin/go
 ENV PATH="/usr/local/go/bin:${PATH}"
 
-# Build aplikasi Go Fiber (disimulasikan sebagai app/landing page klien)
+# [IMPLEMENTASI KELOMPOK] Build aplikasi Go Fiber sederhana.
+# Instance-nya disimulasikan sebagai aplikasi/landing page dua klien Rvintech,
+# lengkap dengan endpoint /health untuk diuji oleh healthcheck.sh.
 WORKDIR /opt/apps
 COPY apps/main.go .
 RUN go mod init rvintech-app && \
@@ -30,12 +43,19 @@ RUN go mod init rvintech-app && \
     go build -o /usr/local/bin/rvintech-app . && \
     rm -f go.mod go.sum
 
-# Siapkan script otomasi
 WORKDIR /opt/provision
-COPY provision.sh /opt/provision/provision.sh
+
+COPY provision.sh .
+RUN chmod +x provision.sh
+
+# [IMPLEMENTASI KELOMPOK] Salin script otomasi + jadwal cron ke dalam image.
+# Dijalankan oleh provision.sh saat container start (lihat ENTRYPOINT di bawah).
 COPY scripts/ /opt/provision/scripts/
 COPY cron/rvintech /opt/provision/cron/rvintech
-RUN chmod +x /opt/provision/provision.sh /opt/provision/scripts/*.sh
+RUN chmod +x /opt/provision/scripts/*.sh
 
-# Entrypoint: simulasi user-data script yang jalan saat VM menyala
+# TODO 2: tentukan entrypoint yang menjalankan provision.sh saat container start
+# (simulasi user-data script yang jalan otomatis saat VM cloud pertama kali menyala).
+# [IMPLEMENTASI KELOMPOK] provision.sh menjadi orchestrator: seed data klien,
+# pasang cron, jalankan aplikasi Go + cron daemon, lalu mode monitoring.
 ENTRYPOINT ["./provision.sh"]
