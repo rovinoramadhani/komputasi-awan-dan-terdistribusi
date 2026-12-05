@@ -1,17 +1,41 @@
-# Simulasi "VM Linux kustom" - pakai base image OS penuh, BUKAN slim/alpine,
-# supaya mendekati pengalaman provisioning VM (banyak tool tersedia).
+# Simulasi "VM Linux kustom" - PT Rvintech Digital Indonesia
+# Base OS penuh (bukan slim/alpine) sesuai ketentuan tugas.
 FROM ubuntu:22.04
 
-# TODO 1: install tool yang dibutuhkan script otomasi kalian.
-# Contoh (sesuaikan dengan skenario yang dipilih):
-#   RUN apt-get update && apt-get install -y cron rsync curl && rm -rf /var/lib/apt/lists/*
-RUN apt-get update && apt-get install -y __ISI_PACKAGE_YANG_DIBUTUHKAN__ && rm -rf /var/lib/apt/lists/*
+ENV DEBIAN_FRONTEND=noninteractive
 
+# Tools: cron (penjadwal), rsync (backup), curl (health check), wget (unduh Go)
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        ca-certificates \
+        cron \
+        curl \
+        rsync \
+        wget \
+    && rm -rf /var/lib/apt/lists/*
+
+# Install Go — arsitektur dideteksi otomatis (arm64 untuk Mac M3, amd64 untuk Linux dosen)
+ARG GO_VERSION=1.21.13
+RUN ARCH=$(dpkg --print-architecture) && \
+    wget -q "https://go.dev/dl/go${GO_VERSION}.linux-${ARCH}.tar.gz" -O /tmp/go.tgz && \
+    tar -C /usr/local -xzf /tmp/go.tgz && \
+    rm /tmp/go.tgz && \
+    ln -sf /usr/local/go/bin/go /usr/local/bin/go
+ENV PATH="/usr/local/go/bin:${PATH}"
+
+# Build aplikasi Go Fiber (disimulasikan sebagai app/landing page klien)
+WORKDIR /opt/apps
+COPY apps/main.go .
+RUN go mod init rvintech-app && \
+    go get github.com/gofiber/fiber/v2@v2.52.6 && \
+    go build -o /usr/local/bin/rvintech-app . && \
+    rm -f go.mod go.sum
+
+# Siapkan script otomasi
 WORKDIR /opt/provision
+COPY provision.sh /opt/provision/provision.sh
+COPY scripts/ /opt/provision/scripts/
+COPY cron/rvintech /opt/provision/cron/rvintech
+RUN chmod +x /opt/provision/provision.sh /opt/provision/scripts/*.sh
 
-COPY provision.sh .
-RUN chmod +x provision.sh
-
-# TODO 2: tentukan entrypoint yang menjalankan provision.sh saat container start
-# (simulasi user-data script yang jalan otomatis saat VM cloud pertama kali menyala).
+# Entrypoint: simulasi user-data script yang jalan saat VM menyala
 ENTRYPOINT ["./provision.sh"]
