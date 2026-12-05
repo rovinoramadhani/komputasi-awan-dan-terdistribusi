@@ -145,7 +145,68 @@ Dari sisi penggunaan resource dan biaya, jika PT Rvintech Digital Indonesia ingi
 bulan. Biaya ini terbilang sangat murah asalkan sistem penjadwalan dikelola dengan benar dan tidak terjadi pemborosan
 instance yang menganggur.
 ## 2. Analisis Model IaaS - Ditulis Oleh Assyifa Dwi Safitri
+
+Infrastructure as a Service (IaaS) merupakan model layanan komputasi awan yang menyediakan sumber daya infrastruktur dasar, seperti komputasi, penyimpanan, dan jaringan, secara virtual. Pada model ini, penyedia layanan bertanggung jawab terhadap infrastruktur fisik dan lapisan virtualisasi, sedangkan pengguna memiliki kendali untuk mengelola sistem operasi, perangkat lunak pendukung, konfigurasi server, aplikasi, serta data yang dijalankan di atasnya.
+
+Dalam studi kasus PT RvinTech Digital Indonesia, kebutuhan tersebut terlihat dari penggunaan server Linux yang dikonfigurasikan untuk menjalankan aplikasi klien sekaligus otomasi operasional. Perusahaan tidak hanya menggunakan aplikasi yang sudah tersedia, tetapi juga membutuhkan lingkungan server yang dapat disesuaikan untuk memasang runtime, mengatur layanan, menjalankan aplikasi, serta menentukan mekanisme pencadangan dan pemantauan. Karakteristik pengelolaan tersebut sesuai dengan tanggung jawab pengguna pada model IaaS.
+
+Penerapan pembagian tanggung jawab IaaS pada skenario kelompok dapat dijelaskan sebagai berikut.
+
+| Komponen | Tanggung jawab pada model IaaS | Penerapan pada proyek |
+|---|---|---|
+| Infrastruktur fisik dan virtualisasi | Penyedia cloud mengelola pusat data, server fisik, perangkat jaringan, dan lapisan virtualisasi yang menyediakan sumber daya komputasi. | Pada simulasi lokal, lapisan ini direpresentasikan oleh laptop dan Docker Desktop. Jika diterapkan pada cloud, bagian ini disediakan oleh penyedia seperti AWS. |
+| Sistem operasi | Pengguna mengelola sistem operasi pada instance, termasuk pemilihan konfigurasi dan instalasi paket yang diperlukan. | Kelompok menggunakan Ubuntu 22.04 sebagai base image melalui Dockerfile, kemudian memasang paket pendukung yang dibutuhkan. |
+| Runtime dan perangkat pendukung | Pengguna memasang serta mengonfigurasi perangkat lunak yang diperlukan agar aplikasi dan otomasi dapat berjalan. | Kelompok memasang Go, Cron, rsync, curl, wget, ca-certificates, dan tzdata, serta menggunakan Bash bawaan Ubuntu untuk menjalankan skrip otomasi. |
+| Aplikasi dan layanan | Pengguna bertanggung jawab membangun, menjalankan, dan memelihara aplikasi yang ditempatkan pada infrastruktur. | Aplikasi Go berbasis Fiber dibangun dari `main.go` dan dijalankan untuk dua klien, yaitu Kpwdn Bank Indonesia Jawa Timur pada port 8080 dan Kopi Jotos Mojokerto pada port 8081. |
+| Operasional dan pemeliharaan | Pengguna mengatur proses operasional, penjadwalan pekerjaan, pencadangan, pemantauan, dan penanganan gangguan aplikasi. | `provision.sh` menyiapkan direktori klien, memasang jadwal Cron, dan menjalankan aplikasi. `backup.sh` mencadangkan data menggunakan rsync, sedangkan `healthcheck.sh` memeriksa endpoint `/health` dan mencatat status layanan. |
+| Data dan penyimpanan | Pengguna mengatur data yang disimpan, kebijakan pencadangan, retensi, serta kebutuhan penyimpanan persisten. | Data proyek ditempatkan pada `/srv/clients`, hasil pencadangan pada `/srv/backup`, dan catatan operasional pada `/var/log/rvintech`. Pada penerapan cloud sebenarnya, penyimpanan persisten perlu disiapkan secara terpisah, misalnya menggunakan volume penyimpanan seperti Amazon EBS. |
+
+Berdasarkan implementasinya, proses pengelolaan server dimulai ketika container dijalankan dan `provision.sh` dieksekusi sebagai entrypoint. Skrip tersebut melakukan provisioning awal dengan membuat direktori untuk masing-masing klien, menyiapkan jadwal Cron, lalu menjalankan dua aplikasi Go. Dengan demikian, konfigurasi lingkungan dan layanan dilakukan oleh pengguna, bukan diserahkan kepada platform aplikasi yang telah dikelola sepenuhnya oleh penyedia.
+
+Setelah proses inisialisasi selesaim Cron menjalankan `backup.sh` dan `healthcheck.sh` secara otomatis. Skrip pencadangan menyalin folder proyek setiap klien ke direktori backup dengan penamaan berdasarkan waktu. Skrip ini juga dirancang untuk menghapus backup lama dengan masa retensi tujuh hati dan melakukan rotasi log, tetapi kedua fungsi tersebut masih perlu diperbaiki dan diuji. Sementara itu, skrip health check mengakses endpoint `/health` pada kedua aplikasi. Jika aplikasi merespons, sistem mencatat status OK beserta waktu respons. Tetapi jika aplikasi tidak merespons, sistem mencatat status WARN. Pada pengujian, jadwal Cron dibuat setiap menit agar hasil otomasi mudah diamati. Jadwal tersebut dapat disesuaikan, misalnya menjadi harian, ketika diterapkan untuk kebutuhan operasional sebenarnya.
+
+Hasil pengujian ketika aplikasi Kpwdn dihentikan menunjukkan bahwa sistem mencatat status WARN untuk layanan pada port 8080, sedangkan layanan Kopi Jotos pada port 8081 tetap berstatus OK. Setelah aplikasi Kpwdn dijalankan kembali secara manual, pemeriksaan berikutnya kembali menunjukkan status OK. Hasil ini memperlihatkan bahwa pengguna memiliki kendali terhadap pengoperasian dan pemantauan layanan yang berjalan di atas lingkungan server.
+
+Meskipun demikian, perlu ditegaskan bahwa implementasi kelompok menggunakan Docker Desktop pada laptop, bukan membuat instance VM pada penyedia cloud. Oleh karena itu, Docker pada tugas ini berfungsi sebagai media simulasi untuk mempraktikkan konfigurasi sistem operasi berbasis Linux, instalasi perangkat lunak, provisioning, dan pemeliharaan layanan yang menjadi tanggung jawab pengguna IaaS. Lapisan infrastruktur cloud seperti penyediaan server fisik, hypervisor, VPC, Security Group, dan layanan penyimpanan cloud belum diuji secara langsung. Jika sistem dipindahkan ke layanan seperti Amazon EC2, penyedia cloud akan mengelola infrastruktur fisiknya, sedangkan PT Rvintech tetap bertanggung jawab mengelola sistem operasi instance, paket perangkat lunak, aplikasi, data, backup, dan pemantauan layanan.
+
+Dengan demikian, skenario ini menggambarkan pola kerja IaaS dari sisi pengguna karena kelompok dapat menentukan dan mengelola lingkungan server sesuai kebutuhan perusahaan. Pengguna memperoleh fleksibilitas untuk memasang perangkat lunak, menjalankan beberapa aplikasi klien, serta mengatur otomasi operasional tanpa bergantung pada platform aplikasi yang seluruh pengelolaannya ditangani penyedia layanan.
 ## 3. Analisis Perbandingan Docker Container vs VM - Ditulis Oleh Amirah Essary Yunsarah Sujuthi
 ## 4. Analisis Biaya AWS - Ditulis Oleh Erastus Liubeta Septian
+
+### 4.1 Profil Beban Kerja
+
+Implementasi menjalankan dua aplikasi Go ringan pada port 8080 dan 8081, dengan endpoint halaman utama, `/health`, dan `/api/hello`. Pengujian lokal menunjukkan waktu respons health check sekitar 4–9 ms. Untuk beban awal ini, instance burstable dengan 1 GiB RAM dan 1–2 vCPU diperkirakan memadai; kebutuhan sebenarnya perlu dipantau setelah deployment.
+
+Data seed mencakup dua file per klien. Skrip backup menyalin data ke `/srv/backup/`, sedangkan health check dan rsync berjalan di host. Karena trafik saat ini lokal, estimasi egress belum memasukkan akses pengguna eksternal.
+
+### 4.2 Estimasi Biaya Bulanan
+
+Perkiraan berikut memakai 730 jam operasi per bulan, satu volume EBS gp3 30 GB, satu alamat IPv4 publik, dan belum memasukkan pajak, snapshot tambahan, maupun lonjakan trafik. Harga dapat berubah; cek kembali AWS Pricing Calculator sebelum deployment.
+
+| Komponen | A: t2.micro, us-east-1 | B: t3.micro, Jakarta | C: t4g.micro, Jakarta |
+|---|---:|---:|---:|
+| EC2, 730 jam | $8.47 ($0.0116/jam) | $9.64 ($0.0132/jam) | $7.74 ($0.0106/jam) |
+| EBS gp3, 30 GB | $2.40 ($0.08/GB-bulan) | $2.88 ($0.096/GB-bulan) | $2.88 ($0.096/GB-bulan) |
+| IPv4 publik, 730 jam | $3.65 ($0.005/jam) | $3.65 ($0.005/jam) | $3.65 ($0.005/jam) |
+| **Perkiraan total** | **$14.52/bulan** | **$16.17/bulan** | **$14.27/bulan** |
+
+Perhitungan ini menganggap tarif on-demand dan tanpa diskon atau kredit. T2 tidak tersedia di region Jakarta, sehingga opsi Jakarta pada tabel memakai t3 atau t4g. T4g menggunakan ARM64; Dockerfile proyek mendeteksi arsitektur saat build, tetapi image tetap perlu diuji pada target tersebut.
+
+**Free Tier bergantung pada tanggal pembuatan akun dan syarat pemakaian.** Kuota lama 750 jam EC2 serta 30 GB EBS selama 12 bulan berlaku bagi akun yang dibuat sebelum 15 Juli 2025 dan masih memenuhi syarat. Akun baru menggunakan skema Free Tier berbasis kredit, sehingga total $0 pada tabel tidak dapat diasumsikan. Jangan masukkan Free Tier sebagai pengurang biaya tanpa memeriksa kelayakan akun di AWS Billing. Data transfer keluar juga belum dihitung; penggunaan di atas kuota gratis yang berlaku dapat dikenai biaya.
+
+### 4.3 Risiko Pembengkakan Biaya
+
+1. **Backup terlalu sering:** Cron saat ini berjalan setiap menit untuk keperluan pengujian. Jika dibawa ke produksi, skrip dapat membuat hingga 1.440 direktori per klien per hari. Dengan data seed sekitar 40 KB per siklus untuk dua klien, pertambahannya sekitar 57,6 MB per hari; data proyek nyata bisa jauh lebih besar. Retensi tujuh hari dan rotasi log juga masih perlu diuji.
+2. **Resource tetap ditagih:** Menghentikan EC2 menghentikan biaya komputasi, tetapi EBS dan snapshot tetap dapat menimbulkan biaya. Alamat IPv4 publik juga berbiaya sesuai pemakaian. Dua instance 24/7 akan menghabiskan dua kali jam compute dibanding satu instance.
+3. **Trafik dan layanan tambahan:** Egress di atas kuota gratis serta layanan seperti NAT Gateway atau Load Balancer dapat menambah tagihan. Keduanya tidak diperlukan dalam estimasi satu instance ini.
+
+### 4.4 Rekomendasi
+
+- Pilih region berdasarkan kedekatan pengguna dan tarif; Jakarta dapat mengurangi latensi untuk klien Jawa Timur. Bandingkan t3.micro dengan t4g.micro dan uji kompatibilitas ARM64 sebelum memilih.
+- Ubah jadwal backup menjadi harian, validasi retensi dan rotasi log, lalu simpan salinan di S3 agar backup tidak hanya berada di volume EC2.
+- Pasang AWS Budgets atau alarm biaya, pantau penggunaan IPv4, dan hapus volume atau snapshot yang tidak lagi diperlukan. Setelah kebutuhan stabil, bandingkan tarif on-demand dengan opsi komitmen jangka panjang.
+
+**Referensi harga dan kebijakan:** [AWS EC2 On-Demand](https://aws.amazon.com/ec2/pricing/on-demand/), [AWS EBS](https://aws.amazon.com/ebs/pricing/), [AWS Free Tier Terms](https://aws.amazon.com/free/terms/), dan [AWS EC2 Free Tier usage](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/ec2-free-tier-usage.html).
+
 ## Kesimpulan Kelompok
 
