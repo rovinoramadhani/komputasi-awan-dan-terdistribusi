@@ -1,4 +1,4 @@
-# Tugas 10 (Pekan 10) - Arsitektur Cloud yang Skalabel
+# Tugas 11 (Pekan 11) - Implementasi IaaS
 
 **Mata Kuliah:** Komputasi Awan dan Terdistribusi
 
