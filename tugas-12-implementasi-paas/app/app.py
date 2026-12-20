@@ -9,7 +9,7 @@ from flask import Flask, jsonify
 
 app = Flask(__name__)
 
-NAMA_KELOMPOK = "FoodGo"
+NAMA_KELOMPOK = "Kelompok Tidak Diketahui - Rovino Ramadhani (103072400031), Assyifa Dwi Safitri(103072400064), Amirah Essary Yunsarah Sujuthi (103072400077), Erastus Liubeta Septian(103072400020)"
 
 
 @app.route("/")
