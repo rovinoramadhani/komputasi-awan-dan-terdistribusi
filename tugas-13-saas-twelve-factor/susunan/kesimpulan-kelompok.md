@@ -1,9 +1,12 @@
 ## Kesimpulan Kelompok
 
-Implementasi PaaS menggunakan Render mempermudah proses deployment aplikasi Flask karena pengembang tidak perlu mengatur
-sistem operasi, web server, dan HTTPS secara manual. Namun, keamanan kode, pemilihan library, dan performa aplikasi
-tetap menjadi tanggung jawab pengembang sesuai konsep Shared Responsibility.
+Hasil audit menunjukkan bahwa `bad_app.py` memiliki pelanggaran pada Factor II - Dependencies dan Factor III - Config.
+Library `requests` belum dikunci versinya, sedangkan kredensial, endpoint, dan path log masih ditulis langsung dalam
+kode. Pada Factor I - Codebase, belum ditemukan bukti pelanggaran dari kode saja.
 
-PaaS cocok untuk aplikasi yang perlu cepat dipublikasikan dengan konfigurasi sederhana. Jika aplikasi membutuhkan
-library sistem khusus atau kontrol server yang lebih luas, IaaS atau kontainer kustom dapat menjadi pilihan.
-Konsekuensinya, pengelolaan infrastruktur membutuhkan lebih banyak konfigurasi dan pemeliharaan.
+Perbaikan melalui `fixed_app.py` dilakukan dengan memindahkan konfigurasi ke environment variable dan mengunci versi
+dependency dalam `requirements.txt`. Pengujian lokal berhasil dijalankan tanpa error setelah dependency dan environment
+variable disiapkan.
+
+Penerapan prinsip Twelve-Factor App membantu menjaga konsistensi dependency dan mempermudah pemindahan aplikasi ke
+lingkungan lain. File `bad_app.py` tetap dipertahankan sebagai bukti sebelum perbaikan.
