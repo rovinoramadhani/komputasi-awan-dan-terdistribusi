@@ -12,8 +12,22 @@
 | Erastus Liubeta Septian        | 103072400020 | Menganalisis Factor III - Config, termasuk kredensial, endpoint payment gateway, dan path log yang ditulis langsung dalam kode.                                                  |
 ## 1. Analisis Factor I - Codebase - Ditulis Oleh Assyifa Dwi Safitri
 
-Bahas penggunaan Git, pengelolaan satu codebase, serta hubungan antara bad_app.py dan fixed_app.py. Jelaskan apakah
-ditemukan pelanggaran Codebase dan bagaimana pengelolaan repository yang sesuai.
+Factor I - Codebase pada Twelve-Factor App menyatakan bahwa sebuah aplikasi memiliki satu codebase yang dilacak dalam version control, sedangkan deploy-nya bisa banyak, misalnya pengembangan, pengujian, dan produksi. Semua deploy berasal dari codebase yang sama dan hanya konfigurasinya yang berbeda. Dalam proyek ini, Git digunakan untuk mencatat perubahan dalam bentuk commit, siapa yang membuatnya, dan kapan dibuat. Dengan begitu kode dapat dikembalikan ke kondisi sebelumnya dan kontribusi tiap anggota kelompok dapat ditelusuri.
+
+Hubungan antara `bad_app.py` dan `fixed_app.py` adalah hubungan sebelum dan sesudah perbaikan pada aplikasi yang sama. Keduanya memiliki fungsi `kirim_notifikasi_pembayaran` dan `catat_log` serta alur utama yang sama. Yang berubah hanya cara aplikasi memperoleh konfigurasinya. Di `bad_app.py`, `DATABASE_URL`, `PAYMENT_API_KEY`, URL payment gateway, dan `LOG_PATH` ditulis langsung dalam kode. Di `fixed_app.py`, nilai-nilai itu dibaca dari environment variable melalui `os.environ`. `fixed_app.py` juga menambahkan `timeout` pada request dan tidak lagi mencetak `DATABASE_URL` ke Terminal. Sesuai ketentuan tugas, `bad_app.py` tidak diubah dan dipertahankan sebagai bukti kondisi awal. Keduanya disimpan dalam satu repository, di folder `app/` bersama `requirements.txt`, tanpa membuat repository terpisah untuk versi perbaikan.
+
+Dari hasil pemeriksaan, **tidak ditemukan pelanggaran Factor I - Codebase**. Pelanggaran Codebase menyangkut cara repository dikelola, misalnya satu aplikasi yang tersebar di banyak repository atau kode yang disalin dan dimodifikasi terpisah untuk tiap lingkungan, sehingga tidak terlihat dari isi `bad_app.py`. Pelanggaran yang ditemukan ada pada Factor II (dependency `requests` belum dikunci versinya) dan Factor III (kredensial, endpoint payment gateway, dan path log ditulis langsung dalam kode).
+
+Meski begitu, isi `bad_app.py` menunjukkan risiko dalam pengelolaan repository. Kredensial database dan API key di dalamnya ikut tersimpan di riwayat Git begitu file di-commit. Memindahkan nilai itu ke environment variable di `fixed_app.py` tidak menghapus jejaknya dari commit lama. Dalam proyek nyata, kredensial seperti itu harus dianggap bocor dan diganti (rotasi). Pada tugas ini nilainya hanya contoh simulasi. Pengelolaan repository yang sesuai adalah sebagai berikut.
+
+1. **Satu repository untuk satu aplikasi.** Perbaikan tidak dipisahkan ke repository lain.
+2. **Commit yang terpisah dan jelas.** Kondisi awal dan hasil perbaikan dicatat dalam commit berbeda dengan pesan deskriptif, misalnya `audit: tambah bad_app.py sebagai bukti before` dan `fix: tambah fixed_app.py dan requirements.txt`. Commit history ini juga menjadi bukti proses dan kontribusi kelompok.
+3. **Kode yang sama untuk semua deploy.** Perbedaan antar lingkungan diatur lewat environment variable, bukan dengan menyalin atau mengubah kode, seperti yang diterapkan di `fixed_app.py`.
+4. **Rahasia tidak masuk repository.** Kredensial tidak di-commit, sedangkan berkas seperti `.env` dan folder `.venv` dimasukkan ke `.gitignore`.
+
+Menyimpan `bad_app.py` dan `fixed_app.py` berdampingan dilakukan karena kebutuhan tugas, agar kondisi sebelum dan sesudah dapat dinilai. Pada proyek nyata, versi lama cukup ditelusuri melalui riwayat commit atau tag Git, sehingga hanya ada satu file aplikasi yang aktif.
+
+Dengan demikian, tidak ada pelanggaran Codebase pada hasil audit. Agar tetap sesuai prinsip, kelompok mempertahankan satu repository, mencatat perubahan melalui commit yang jelas, dan memakai codebase yang sama untuk semua lingkungan.
 ## 2. Analisis Factor II - Dependencies - Ditulis Oleh Amirah Essary Yunsarah Sujuthi
 
 Bahas penggunaan library requests pada bad_app.py, masalah dependency yang belum dikunci versinya, serta manfaat
